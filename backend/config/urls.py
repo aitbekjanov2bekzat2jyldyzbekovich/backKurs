@@ -17,9 +17,36 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from api.views import health_check
+from rest_framework_simplejwt.views import TokenRefreshView
+
+from api.views import (
+    AdminCourseDetailView,
+    AdminCoursesView,
+    AdminGradeDetailView,
+    AdminGradesView,
+    AdminStatsView,
+    AdminUserDetailView,
+    AdminUsersView,
+    LoginView,
+    LogoutView,
+    RegisterView,
+    UserMeView,
+    health_check,
+)
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/health/', health_check, name='health-check'),
+    path('api/auth/register/', RegisterView.as_view(), name='auth-register'),
+    path('api/auth/login/', LoginView.as_view(), name='auth-login'),
+    path('api/auth/logout/', LogoutView.as_view(), name='auth-logout'),
+    path('api/auth/refresh/', TokenRefreshView.as_view(), name='auth-refresh'),
+    path('api/auth/me/', UserMeView.as_view(), name='auth-me'),
+    path('api/admin/stats/', AdminStatsView.as_view(), name='admin-stats'),
+    path('api/admin/users/', AdminUsersView.as_view(), name='admin-users'),
+    path('api/admin/users/<int:user_id>/', AdminUserDetailView.as_view(), name='admin-user-detail'),
+    path('api/admin/courses/', AdminCoursesView.as_view(), name='admin-courses'),
+    path('api/admin/courses/<int:course_id>/', AdminCourseDetailView.as_view(), name='admin-course-detail'),
+    path('api/admin/grades/', AdminGradesView.as_view(), name='admin-grades'),
+    path('api/admin/grades/<int:grade_id>/', AdminGradeDetailView.as_view(), name='admin-grade-detail'),
 ]

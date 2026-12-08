@@ -1,3 +1,237 @@
+from django.contrib.auth.models import AbstractUser
+from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils import timezone
 
-# Create your models here.
+
+class User(AbstractUser):
+    class Role(models.TextChoices):
+        ADMIN = 'admin', 'Admin'
+        TEACHER = 'teacher', 'Teacher'
+        STUDENT = 'student', 'Student'
+
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.STUDENT)
+
+    def __str__(self):
+        return self.get_full_name() or self.username
+
+
+class Course(models.Model):
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    is_blocked = models.BooleanField(default=False)
+    teacher = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='courses',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+
+    def __str__(self):
+        return self.title
+
+
+class Enrollment(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACTIVE = 'active', 'Active'
+        COMPLETED = 'completed', 'Completed'
+        CANCELED = 'canceled', 'Canceled'
+
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='enrollments')
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='enrollments')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('course', 'student'),
+                name='unique_course_student',
+            )
+        ]
+        ordering = ('-joined_at',)
+
+    def __str__(self):
+        return f'{self.student} - {self.course}'
+
+
+class CourseInvite(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='invites')
+    code = models.CharField(max_length=64, unique=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='created_invites',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(blank=True, null=True)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f'{self.course}: {self.code}'
+
+
+class Lesson(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='lessons')
+    title = models.CharField(max_length=200)
+    content = models.TextField(blank=True)
+    order = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('course', 'order', 'id')
+        constraints = [
+            models.UniqueConstraint(
+                fields=('course', 'order'),
+                name='unique_lesson_order_per_course',
+            )
+        ]
+
+    def __str__(self):
+        return self.title
+
+
+class CoursePlan(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='plans')
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    start_date = models.DateField(blank=True, null=True)
+    end_date = models.DateField(blank=True, null=True)
+    order = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ('course', 'order', 'id')
+
+    def __str__(self):
+        return f'{self.course}: {self.title}'
+
+
+class Schedule(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='schedule')
+    lesson = models.ForeignKey(
+        Lesson,
+        on_delete=models.SET_NULL,
+        related_name='schedules',
+        blank=True,
+        null=True,
+    )
+    title = models.CharField(max_length=200)
+    date = models.DateField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    location = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ('date', 'start_time')
+
+    def __str__(self):
+        return f'{self.title} ({self.date})'
+
+
+class Assignment(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='assignments')
+    lesson = models.ForeignKey(
+        Lesson,
+        on_delete=models.SET_NULL,
+        related_name='assignments',
+        blank=True,
+        null=True,
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    due_date = models.DateTimeField(blank=True, null=True)
+    max_score = models.PositiveIntegerField(default=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('due_date', '-created_at')
+
+    def __str__(self):
+        return self.title
+
+
+class Question(models.Model):
+    class QuestionType(models.TextChoices):
+        TEXT = 'text', 'Text'
+        SINGLE = 'single', 'Single choice'
+        MULTIPLE = 'multiple', 'Multiple choice'
+
+    assignment = models.ForeignKey(Assignment, on_delete=models.CASCADE, related_name='questions')
+    text = models.TextField()
+    question_type = models.CharField(
+        max_length=20,
+        choices=QuestionType.choices,
+        default=QuestionType.TEXT,
+    )
+    choices = models.JSONField(default=list, blank=True)
+    correct_answer = models.JSONField(default=None, blank=True, null=True)
+    points = models.PositiveIntegerField(default=1)
+    order = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ('assignment', 'order', 'id')
+
+    def __str__(self):
+        return self.text[:80]
+
+
+class Submission(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        SUBMITTED = 'submitted', 'Submitted'
+        GRADED = 'graded', 'Graded'
+
+    assignment = models.ForeignKey(Assignment, on_delete=models.CASCADE, related_name='submissions')
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='submissions')
+    answers = models.JSONField(default=dict, blank=True)
+    answer = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.SUBMITTED)
+    submitted_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('assignment', 'student'),
+                name='unique_assignment_student_submission',
+            )
+        ]
+        ordering = ('-submitted_at',)
+
+    def __str__(self):
+        return f'{self.student} - {self.assignment}'
+
+
+class Grade(models.Model):
+    submission = models.OneToOneField(
+        Submission,
+        on_delete=models.CASCADE,
+        related_name='grade',
+    )
+    score = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        validators=[MinValueValidator(0)],
+    )
+    feedback = models.TextField(blank=True)
+    graded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        related_name='graded_submissions',
+        blank=True,
+        null=True,
+    )
+    graded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-graded_at',)
+
+    def __str__(self):
+        return f'{self.submission}: {self.score}'
