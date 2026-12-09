@@ -6,6 +6,9 @@ import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
+const inviteCode = typeof router.currentRoute.value.query.invite === 'string'
+  ? router.currentRoute.value.query.invite
+  : ''
 const error = ref('')
 const form = reactive({
   username: '',
@@ -19,7 +22,7 @@ const form = reactive({
 async function submit() {
   error.value = ''
   try {
-    await auth.register({ ...form })
+    await auth.register({ ...form, invite_code: inviteCode })
     await router.replace('/dashboard')
   } catch (e: any) {
     error.value = e?.response?.data?.detail || 'Не удалось зарегистрироваться.'

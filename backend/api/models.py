@@ -17,8 +17,21 @@ class User(AbstractUser):
 
 
 class Course(models.Model):
+    class Format(models.TextChoices):
+        ONLINE = 'online', 'Онлайн'
+        OFFLINE = 'offline', 'Офлайн'
+
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
+    cover = models.ImageField(upload_to='course_covers/', blank=True, null=True)
+    start_date = models.DateField(blank=True, null=True)
+    end_date = models.DateField(blank=True, null=True)
+    format = models.CharField(
+        max_length=20,
+        choices=Format.choices,
+        default=Format.ONLINE,
+    )
+    address = models.CharField(max_length=255, blank=True)
     is_blocked = models.BooleanField(default=False)
     teacher = models.ForeignKey(
         User,
@@ -71,6 +84,8 @@ class CourseInvite(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField(blank=True, null=True)
     is_active = models.BooleanField(default=True)
+    max_uses = models.PositiveIntegerField(blank=True, null=True)
+    uses = models.PositiveIntegerField(default=0)
 
     def __str__(self):
         return f'{self.course}: {self.code}'
@@ -80,6 +95,7 @@ class Lesson(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='lessons')
     title = models.CharField(max_length=200)
     content = models.TextField(blank=True)
+    pdf = models.FileField(upload_to='lesson_pdfs/', blank=True, null=True)
     order = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -95,6 +111,21 @@ class Lesson(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class LessonProgress(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='progress')
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='lesson_progress')
+    completed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('lesson', 'student'),
+                name='unique_lesson_progress',
+            )
+        ]
+        ordering = ('completed_at',)
 
 
 class CoursePlan(models.Model):
@@ -126,6 +157,7 @@ class Schedule(models.Model):
     start_time = models.TimeField()
     end_time = models.TimeField()
     location = models.CharField(max_length=200, blank=True)
+    online_link = models.URLField(blank=True)
 
     class Meta:
         ordering = ('date', 'start_time')
@@ -145,6 +177,7 @@ class Assignment(models.Model):
     )
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
+    is_test = models.BooleanField(default=False)
     due_date = models.DateTimeField(blank=True, null=True)
     max_score = models.PositiveIntegerField(default=100)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -192,6 +225,7 @@ class Submission(models.Model):
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='submissions')
     answers = models.JSONField(default=dict, blank=True)
     answer = models.TextField(blank=True)
+    file = models.FileField(upload_to='submission_files/', blank=True, null=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.SUBMITTED)
     submitted_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)

@@ -4,6 +4,7 @@ import LoginView from '../views/LoginView.vue'
 import RegisterView from '../views/RegisterView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import AdminView from '../views/AdminView.vue'
+import InviteView from '../views/InviteView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -25,6 +26,11 @@ const router = createRouter({
       name: 'register',
       component: RegisterView,
       meta: { guestOnly: true },
+    },
+    {
+      path: '/invite/:code',
+      name: 'invite',
+      component: InviteView,
     },
     {
       path: '/dashboard',

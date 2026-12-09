@@ -1,3 +1,6 @@
+from datetime import timedelta
+
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
@@ -10,6 +13,7 @@ from .models import (
     Enrollment,
     Grade,
     Lesson,
+    LessonProgress,
     Question,
     Schedule,
     Submission,
@@ -166,6 +170,502 @@ class AuthenticationTests(TestCase):
             content_type='application/json',
         )
 
+        self.assertEqual(response.status_code, 403)
+
+
+class CourseInviteTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='invite-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        self.course = Course.objects.create(
+            title='Invitation course',
+            teacher=self.teacher,
+        )
+
+    def test_registration_via_invite_creates_enrollment(self):
+        invite = CourseInvite.objects.create(
+            course=self.course,
+            code='REG-INVITE',
+            created_by=self.teacher,
+        )
+        response = self.client.post(
+            '/api/auth/register/',
+            {
+                'username': 'invited-student',
+                'password': 'StrongPassword123',
+                'password_confirm': 'StrongPassword123',
+                'invite_code': invite.code,
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 201)
+        student = User.objects.get(username='invited-student')
+        self.assertTrue(
+            Enrollment.objects.filter(course=self.course, student=student).exists()
+        )
+        invite.refresh_from_db()
+        self.assertEqual(invite.uses, 1)
+
+    def test_invite_expiry_and_max_uses_are_enforced(self):
+        expired = CourseInvite.objects.create(
+            course=self.course,
+            code='EXPIRED',
+            created_by=self.teacher,
+            expires_at=timezone.now() - timedelta(days=1),
+        )
+        response = self.client.get(f'/api/invites/{expired.code}/')
+        self.assertEqual(response.status_code, 410)
+
+        limited = CourseInvite.objects.create(
+            course=self.course,
+            code='LIMITED',
+            created_by=self.teacher,
+            max_uses=1,
+            uses=1,
+        )
+        response = self.client.get(f'/api/invites/{limited.code}/')
+        self.assertEqual(response.status_code, 410)
+
+    def test_existing_student_cannot_join_twice_and_uses_increment_once(self):
+        student = User.objects.create_user(
+            username='existing-student',
+            password='StrongPassword123',
+            role=User.Role.STUDENT,
+        )
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': student.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        headers = {'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}"}
+        invite = CourseInvite.objects.create(
+            course=self.course,
+            code='JOIN-TWICE',
+            created_by=self.teacher,
+        )
+
+        first = self.client.post(
+            f'/api/invites/{invite.code}/join/',
+            **headers,
+        )
+        second = self.client.post(
+            f'/api/invites/{invite.code}/join/',
+            **headers,
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        invite.refresh_from_db()
+        self.assertEqual(invite.uses, 1)
+        self.assertEqual(
+            Enrollment.objects.filter(course=self.course, student=student).count(),
+            1,
+        )
+
+
+class GradeProgressTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='grade-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        self.student = User.objects.create_user(
+            username='grade-student',
+            password='StrongPassword123',
+            role=User.Role.STUDENT,
+        )
+        self.course = Course.objects.create(title='Progress course', teacher=self.teacher)
+        Enrollment.objects.create(course=self.course, student=self.student)
+        self.assignment = Assignment.objects.create(
+            course=self.course,
+            title='Checked task',
+            max_score=100,
+        )
+        self.submission = Submission.objects.create(
+            assignment=self.assignment,
+            student=self.student,
+            answer='My answer',
+        )
+
+    def login(self, user):
+        response = self.client.post(
+            '/api/auth/login/',
+            {'username': user.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        return {'HTTP_AUTHORIZATION': f"Bearer {response.json()['access']}"}
+
+    def test_teacher_can_edit_grade_and_student_can_view_progress(self):
+        teacher_headers = self.login(self.teacher)
+        graded = self.client.patch(
+            f'/api/teacher/submissions/{self.submission.id}/grade/',
+            {'score': '85', 'feedback': 'Хорошая работа'},
+            content_type='application/json',
+            **teacher_headers,
+        )
+        self.assertEqual(graded.status_code, 200)
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, Submission.Status.GRADED)
+        self.assertEqual(str(self.submission.grade.score), '85.00')
+
+        student_headers = self.login(self.student)
+        progress = self.client.get(
+            f'/api/courses/{self.course.id}/progress/',
+            **student_headers,
+        )
+        self.assertEqual(progress.status_code, 200)
+        data = progress.json()
+        self.assertEqual(data['assignments']['graded'], 1)
+        self.assertEqual(data['final_score']['percent'], 85.0)
+        self.assertEqual(data['history'][0]['feedback'], 'Хорошая работа')
+
+
+class StudentSubmissionTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='submission-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        self.student = User.objects.create_user(
+            username='submission-student',
+            password='StrongPassword123',
+            role=User.Role.STUDENT,
+        )
+        self.course = Course.objects.create(title='Submission course', teacher=self.teacher)
+        Enrollment.objects.create(course=self.course, student=self.student)
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.student.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        self.headers = {'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}"}
+
+    def test_student_can_submit_file_and_answer(self):
+        assignment = Assignment.objects.create(
+            course=self.course,
+            title='Final assignment',
+            max_score=100,
+        )
+        uploaded = SimpleUploadedFile('answer.txt', b'My answer', content_type='text/plain')
+        response = self.client.post(
+            f'/api/courses/{self.course.id}/assignments/{assignment.id}/submit/',
+            {'answer': 'Готово', 'file': uploaded},
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        submission = Submission.objects.get(assignment=assignment, student=self.student)
+        self.assertEqual(submission.status, Submission.Status.SUBMITTED)
+        self.assertTrue(submission.file)
+
+    def test_test_submission_is_graded(self):
+        assignment = Assignment.objects.create(
+            course=self.course,
+            title='Quiz',
+            is_test=True,
+            max_score=10,
+        )
+        question = Question.objects.create(
+            assignment=assignment,
+            text='2 + 2',
+            question_type=Question.QuestionType.SINGLE,
+            choices=['3', '4'],
+            correct_answer='4',
+            points=10,
+        )
+        response = self.client.post(
+            f'/api/courses/{self.course.id}/assignments/{assignment.id}/submit/',
+            {
+                'answers': '{"%d": "4"}' % question.id,
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        submission = Submission.objects.get(assignment=assignment, student=self.student)
+        self.assertEqual(submission.status, Submission.Status.GRADED)
+        self.assertEqual(str(submission.grade.score), '10.00')
+
+
+class AssignmentTestTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='assignment-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        self.course = Course.objects.create(title='Assignment course', teacher=self.teacher)
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.teacher.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        self.headers = {'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}"}
+
+    def test_teacher_can_create_assignment_and_questions(self):
+        assignment = self.client.post(
+            f'/api/teacher/courses/{self.course.id}/assignments/',
+            {
+                'title': 'Итоговый тест',
+                'description': 'Проверочная работа',
+                'is_test': True,
+                'due_date': '2026-12-20T12:00:00Z',
+                'max_score': 100,
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(assignment.status_code, 201)
+        assignment_id = assignment.json()['id']
+
+        question = self.client.post(
+            f'/api/teacher/courses/{self.course.id}/assignments/{assignment_id}/questions/',
+            {
+                'text': 'Сколько будет 2 + 2?',
+                'question_type': 'single',
+                'choices': ['3', '4', '5'],
+                'correct_answer': '4',
+                'points': 10,
+                'order': 1,
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(question.status_code, 201)
+        self.assertTrue(question.json()['questions'][0]['correct_answer'] == '4')
+
+        deleted = self.client.delete(
+            f'/api/teacher/courses/{self.course.id}/assignments/{assignment_id}/',
+            **self.headers,
+        )
+        self.assertEqual(deleted.status_code, 204)
+
+
+class CoursePlanScheduleTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='plan-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        self.student = User.objects.create_user(
+            username='plan-student',
+            password='StrongPassword123',
+            role=User.Role.STUDENT,
+        )
+        self.course = Course.objects.create(title='Plan course', teacher=self.teacher)
+        Enrollment.objects.create(course=self.course, student=self.student)
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.teacher.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        self.teacher_headers = {'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}"}
+
+    def test_teacher_can_create_plan_and_schedule(self):
+        plan = self.client.post(
+            f'/api/teacher/courses/{self.course.id}/plans/',
+            {
+                'title': 'Модуль 1',
+                'description': 'Основы',
+                'start_date': '2026-12-10',
+                'end_date': '2026-12-12',
+                'order': 1,
+            },
+            content_type='application/json',
+            **self.teacher_headers,
+        )
+        self.assertEqual(plan.status_code, 201)
+
+        schedule = self.client.post(
+            f'/api/teacher/courses/{self.course.id}/schedule/',
+            {
+                'title': 'Первая встреча',
+                'date': '2026-12-10',
+                'start_time': '10:00',
+                'end_time': '11:30',
+                'location': 'Бишкек',
+                'online_link': 'https://example.com/meeting',
+            },
+            content_type='application/json',
+            **self.teacher_headers,
+        )
+        self.assertEqual(schedule.status_code, 201)
+        self.assertEqual(schedule.json()['online_link'], 'https://example.com/meeting')
+
+    def test_student_can_view_schedule(self):
+        Schedule.objects.create(
+            course=self.course,
+            title='Student schedule',
+            date=timezone.localdate(),
+            start_time='10:00',
+            end_time='11:00',
+        )
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.student.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        response = self.client.get(
+            f'/api/courses/{self.course.id}/schedule/',
+            HTTP_AUTHORIZATION=f"Bearer {login.json()['access']}",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()[0]['title'], 'Student schedule')
+
+
+class LessonTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='lesson-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        self.student = User.objects.create_user(
+            username='lesson-student',
+            password='StrongPassword123',
+            role=User.Role.STUDENT,
+        )
+        self.course = Course.objects.create(title='Lesson course', teacher=self.teacher)
+        Enrollment.objects.create(course=self.course, student=self.student)
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.teacher.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        self.teacher_headers = {
+            'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}",
+        }
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.student.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        self.student_headers = {
+            'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}",
+        }
+
+    def test_teacher_crud_lesson_and_pdf_validation(self):
+        pdf = SimpleUploadedFile('material.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        created = self.client.post(
+            f'/api/teacher/courses/{self.course.id}/lessons/',
+            {'title': 'First lesson', 'content': 'Material', 'order': 1, 'pdf': pdf},
+            **self.teacher_headers,
+        )
+        self.assertEqual(created.status_code, 201)
+        lesson_id = created.json()['id']
+
+        edited = self.client.patch(
+            f'/api/teacher/lessons/{lesson_id}/',
+            {'title': 'Updated lesson', 'order': 2},
+            content_type='application/json',
+            **self.teacher_headers,
+        )
+        self.assertEqual(edited.status_code, 200)
+
+        deleted = self.client.delete(
+            f'/api/teacher/lessons/{lesson_id}/',
+            **self.teacher_headers,
+        )
+        self.assertEqual(deleted.status_code, 204)
+
+    def test_student_can_view_and_complete_lesson_once(self):
+        lesson = Lesson.objects.create(
+            course=self.course,
+            title='Student lesson',
+            order=1,
+        )
+        listed = self.client.get(
+            f'/api/courses/{self.course.id}/lessons/',
+            **self.student_headers,
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertFalse(listed.json()[0]['completed'])
+
+        completed = self.client.post(
+            f'/api/lessons/{lesson.id}/complete/',
+            **self.student_headers,
+        )
+        self.assertEqual(completed.status_code, 200)
+        self.assertEqual(
+            LessonProgress.objects.filter(lesson=lesson, student=self.student).count(),
+            1,
+        )
+
+
+class TeacherCourseTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='course-owner',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.teacher.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        self.headers = {
+            'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}",
+        }
+
+    def test_teacher_can_create_edit_and_delete_course(self):
+        created = self.client.post(
+            '/api/teacher/courses/',
+            {
+                'title': 'Django basics',
+                'description': 'Backend development',
+                'start_date': '2026-12-10',
+                'end_date': '2026-12-20',
+                'format': 'offline',
+                'address': 'Бишкек, ул. Ленина 1',
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(created.status_code, 201)
+        course_id = created.json()['id']
+
+        edited = self.client.patch(
+            f'/api/teacher/courses/{course_id}/',
+            {
+                'title': 'Django advanced',
+                'format': 'online',
+                'address': '',
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(edited.status_code, 200)
+        course = Course.objects.get(id=course_id)
+        self.assertEqual(course.title, 'Django advanced')
+        self.assertEqual(course.format, Course.Format.ONLINE)
+        self.assertEqual(course.address, '')
+
+        deleted = self.client.delete(
+            f'/api/teacher/courses/{course_id}/',
+            **self.headers,
+        )
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(Course.objects.filter(id=course_id).exists())
+
+    def test_teacher_cannot_manage_another_teachers_course(self):
+        other = User.objects.create_user(
+            username='other-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        course = Course.objects.create(title='Other course', teacher=other)
+
+        response = self.client.patch(
+            f'/api/teacher/courses/{course.id}/',
+            {'title': 'Changed'},
+            content_type='application/json',
+            **self.headers,
+        )
         self.assertEqual(response.status_code, 403)
 
 
