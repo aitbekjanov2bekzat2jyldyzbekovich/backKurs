@@ -40,7 +40,9 @@ async function submit() {
           {{ auth.loading ? 'Входим...' : 'Войти' }}
         </button>
       </form>
-      <RouterLink class="mt-4 block text-center text-sm text-indigo-600" to="/register">Создать аккаунт</RouterLink>
+      <p class="mt-4 text-center text-xs text-slate-500">
+        Учётную запись ученика можно создать только по ссылке-приглашению от учителя.
+      </p>
     </div>
   </DefaultLayout>
 </template>

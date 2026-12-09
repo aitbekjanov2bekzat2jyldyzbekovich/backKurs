@@ -18,7 +18,6 @@ async function logout() {
         Lesson App
       </RouterLink>
       <nav aria-label="Основная навигация" class="flex items-center gap-5 text-sm text-slate-600">
-        <RouterLink class="transition hover:text-slate-950" to="/">Главная</RouterLink>
         <template v-if="auth.user?.is_active">
           <RouterLink class="transition hover:text-slate-950" to="/dashboard">Кабинет</RouterLink>
           <RouterLink v-if="auth.user.role === 'admin'" class="transition hover:text-slate-950" to="/admin">Админ-панель</RouterLink>
@@ -28,7 +27,6 @@ async function logout() {
         </template>
         <template v-else>
           <RouterLink class="transition hover:text-slate-950" to="/login">Войти</RouterLink>
-          <RouterLink class="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white" to="/register">Регистрация</RouterLink>
         </template>
       </nav>
     </div>

@@ -55,12 +55,15 @@ class RegisterView(APIView):
             )
 
         invite_code = str(request.data.get('invite_code') or '').strip()
-        invite = None
-        if invite_code:
-            invite_error = invite_status_error(invite_code)
-            if invite_error:
-                return invite_error
-            invite = CourseInvite.objects.select_related('course').get(code=invite_code)
+        if not invite_code:
+            return Response(
+                {'detail': 'Регистрация доступна только по ссылке-приглашению.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        invite_error = invite_status_error(invite_code)
+        if invite_error:
+            return invite_error
+        invite = CourseInvite.objects.select_related('course').get(code=invite_code)
 
         with transaction.atomic():
             if invite:

@@ -120,7 +120,7 @@ class DatabaseModelsTests(TestCase):
 
 
 class AuthenticationTests(TestCase):
-    def test_registration_returns_jwt_tokens(self):
+    def test_registration_without_invite_is_forbidden(self):
         response = self.client.post(
             '/api/auth/register/',
             {
@@ -132,10 +132,7 @@ class AuthenticationTests(TestCase):
             content_type='application/json',
         )
 
-        self.assertEqual(response.status_code, 201)
-        self.assertIn('access', response.json())
-        self.assertIn('refresh', response.json())
-        self.assertEqual(response.json()['user']['role'], User.Role.STUDENT)
+        self.assertEqual(response.status_code, 403)
 
     def test_login_and_protected_me_endpoint(self):
         user = User.objects.create_user(

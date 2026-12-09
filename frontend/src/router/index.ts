@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '../views/HomeView.vue'
 import LoginView from '../views/LoginView.vue'
 import RegisterView from '../views/RegisterView.vue'
 import DashboardView from '../views/DashboardView.vue'
@@ -12,8 +11,7 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      name: 'home',
-      component: HomeView,
+      redirect: '/dashboard',
     },
     {
       path: '/login',
@@ -25,7 +23,7 @@ const router = createRouter({
       path: '/register',
       name: 'register',
       component: RegisterView,
-      meta: { guestOnly: true },
+      meta: { guestOnly: true, inviteRequired: true },
     },
     {
       path: '/invite/:code',
@@ -44,6 +42,10 @@ const router = createRouter({
       component: AdminView,
       meta: { requiresAuth: true, roles: ['admin'] },
     },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/login',
+    },
   ],
 })
 
@@ -56,6 +58,9 @@ router.beforeEach((to) => {
   }
   if (to.meta.guestOnly && user?.is_active) {
     return { name: 'dashboard' }
+  }
+  if (to.meta.inviteRequired && typeof to.query.invite !== 'string') {
+    return { name: 'login' }
   }
   if (Array.isArray(to.meta.roles) && user && !to.meta.roles.includes(user.role)) {
     return { name: 'dashboard' }
