@@ -682,6 +682,31 @@ class AdminPanelTests(TestCase):
         self.access = self.login.json()['access']
         self.headers = {'HTTP_AUTHORIZATION': f'Bearer {self.access}'}
 
+    def test_superuser_without_app_role_logs_in_as_admin(self):
+        superuser = User.objects.create_superuser(
+            username='system-admin',
+            email='system-admin@example.com',
+            password='StrongPassword123',
+        )
+
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': 'system-admin', 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.json()['user']['role'], 'admin')
+        superuser.refresh_from_db()
+        self.assertEqual(superuser.role, User.Role.ADMIN)
+
+        access = login.json()['access']
+        response = self.client.get(
+            '/api/admin/stats/',
+            HTTP_AUTHORIZATION=f'Bearer {access}',
+        )
+        self.assertEqual(response.status_code, 200)
+
     def test_admin_stats_and_create_teacher(self):
         stats = self.client.get('/api/admin/stats/', **self.headers)
         self.assertEqual(stats.status_code, 200)

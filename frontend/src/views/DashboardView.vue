@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import http from '../api/http'
 import { useAuthStore } from '../stores/auth'
 import DefaultLayout from '../layouts/DefaultLayout.vue'
@@ -113,6 +114,7 @@ interface CourseProgress {
 }
 
 const auth = useAuthStore()
+const router = useRouter()
 const isTeacher = computed(() => auth.user?.role === 'teacher')
 const courses = ref<Course[]>([])
 const loading = ref(false)
@@ -130,13 +132,11 @@ const scheduleForm = reactive<Record<number, { title: string; date: string; star
 const assignments = ref<Record<number, Assignment[]>>({})
 const assignmentForm = reactive<Record<number, { title: string; description: string; is_test: boolean; due_date: string; max_score: string; lesson: string }>>({})
 const questionForms = reactive<Record<number, { text: string; question_type: 'text' | 'single' | 'multiple'; choices: string; correct_answer: string; points: string; order: string }>>({})
-const studentAnswers = reactive<Record<number, Record<number, string | string[]>>>({})
-const studentTextAnswers = reactive<Record<number, string>>({})
-const studentFiles = reactive<Record<number, File | null>>({})
 const teacherSubmissions = ref<Record<number, CourseSubmission[]>>({})
 const gradeForms = reactive<Record<number, { score: string; feedback: string }>>({})
 const courseProgress = ref<Record<number, CourseProgress>>({})
 const studentCourses = ref<Course[]>([])
+const studentSection = ref<'courses' | 'progress'>('courses')
 const isStudent = computed(() => auth.user?.role === 'student')
 const form = reactive({
   title: '',
@@ -375,15 +375,6 @@ async function loadStudentLessons(courseId: number) {
   }
 }
 
-async function completeLesson(courseId: number, lesson: Lesson) {
-  try {
-    await http.post(`/lessons/${lesson.id}/complete/`)
-    await loadStudentLessons(courseId)
-  } catch (e: any) {
-    error.value = e.response?.data?.detail || 'Не удалось отметить урок.'
-  }
-}
-
 function getPlanForm(courseId: number) {
   if (!planForm[courseId]) {
     planForm[courseId] = { title: '', description: '', start_date: '', end_date: '', order: '' }
@@ -506,47 +497,6 @@ async function loadCourseProgress(courseId: number) {
     courseProgress.value[courseId] = data
   } catch (e: any) {
     error.value = e.response?.data?.detail || 'Не удалось загрузить успеваемость.'
-  }
-}
-
-function setTextAnswer(assignmentId: number, value: string) {
-  studentTextAnswers[assignmentId] = value
-}
-
-function setQuestionAnswer(assignmentId: number, questionId: number, value: string) {
-  if (!studentAnswers[assignmentId]) studentAnswers[assignmentId] = {}
-  studentAnswers[assignmentId][questionId] = value
-}
-
-function toggleMultipleAnswer(assignmentId: number, questionId: number, value: string, event: Event) {
-  if (!studentAnswers[assignmentId]) studentAnswers[assignmentId] = {}
-  const current = Array.isArray(studentAnswers[assignmentId][questionId])
-    ? studentAnswers[assignmentId][questionId] as string[]
-    : []
-  const checked = (event.target as HTMLInputElement).checked
-  studentAnswers[assignmentId][questionId] = checked
-    ? [...current, value]
-    : current.filter((item) => item !== value)
-}
-
-function onSubmissionFile(assignmentId: number, event: Event) {
-  const input = event.target as HTMLInputElement
-  studentFiles[assignmentId] = input.files?.[0] || null
-}
-
-async function submitAssignment(courseId: number, assignment: Assignment) {
-  const payload = new FormData()
-  payload.append('answer', studentTextAnswers[assignment.id] || '')
-  payload.append('answers', JSON.stringify(studentAnswers[assignment.id] || {}))
-  if (studentFiles[assignment.id]) payload.append('file', studentFiles[assignment.id] as File)
-  try {
-    await http.post(
-      `/courses/${courseId}/assignments/${assignment.id}/submit/`,
-      payload,
-    )
-    await loadStudentAssignments(courseId)
-  } catch (e: any) {
-    error.value = e.response?.data?.detail || 'Не удалось отправить ответ.'
   }
 }
 
@@ -909,143 +859,73 @@ onMounted(async () => {
       </div>
     </section>
     <section v-if="isStudent" class="mt-8">
-      <h2 class="text-xl font-bold">Мои курсы</h2>
-      <div class="mt-4 grid gap-5">
-        <article v-for="course in studentCourses" :key="course.id" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h3 class="text-xl font-bold">{{ course.title }}</h3>
-          <p class="mt-2 text-slate-600">{{ course.description || 'Описание не указано' }}</p>
-          <div v-if="courseProgress[course.id]" class="mt-4 rounded-lg border border-indigo-100 bg-indigo-50 p-4">
-            <p class="font-semibold">Успеваемость курса</p>
-            <div class="mt-2 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
-              <p>Прохождение: {{ courseProgress[course.id].course_percent }}%</p>
-              <p>
-                Итоговый балл: {{ courseProgress[course.id].final_score.earned }} /
-                {{ courseProgress[course.id].final_score.max }}
-                ({{ courseProgress[course.id].final_score.percent }}%)
-              </p>
-              <p>Уроки: {{ courseProgress[course.id].lessons.completed }} / {{ courseProgress[course.id].lessons.total }}</p>
-              <p>Оценено заданий: {{ courseProgress[course.id].assignments.graded }} / {{ courseProgress[course.id].assignments.total }}</p>
-            </div>
-            <div class="mt-3">
-              <p class="text-sm font-semibold">История успеваемости</p>
-              <div v-for="item in courseProgress[course.id].history" :key="item.submission_id" class="mt-2 border-t border-indigo-100 pt-2 text-sm">
-                <p class="font-medium">{{ item.assignment }}</p>
-                <p class="text-slate-600">
-                  {{ item.status === 'graded' ? 'Проверено' : 'Отправлено' }}
-                  <span v-if="item.score !== null"> · {{ item.score }} / {{ item.max_score }}</span>
-                </p>
-                <p v-if="item.feedback" class="text-slate-600">Комментарий: {{ item.feedback }}</p>
-              </div>
-            </div>
-          </div>
-          <div class="mt-5 grid gap-4 md:grid-cols-2">
-            <div class="rounded-lg border border-slate-200 p-4">
-              <h4 class="font-semibold">План курса</h4>
-              <div v-for="plan in plans[course.id] || []" :key="plan.id" class="mt-3 border-t border-slate-100 pt-3 first:border-0 first:pt-0">
-                <p class="font-medium">{{ plan.order }}. {{ plan.title }}</p>
-                <p v-if="plan.description" class="mt-1 text-sm text-slate-600">{{ plan.description }}</p>
-                <p v-if="plan.start_date || plan.end_date" class="mt-1 text-xs text-slate-500">{{ plan.start_date || '...' }} — {{ plan.end_date || '...' }}</p>
-              </div>
-              <p v-if="(plans[course.id] || []).length === 0" class="mt-2 text-sm text-slate-500">План пока не добавлен.</p>
-            </div>
-            <div class="rounded-lg border border-slate-200 p-4">
-              <h4 class="font-semibold">Расписание</h4>
-              <div v-for="item in schedules[course.id] || []" :key="item.id" class="mt-3 border-t border-slate-100 pt-3 first:border-0 first:pt-0">
-                <p class="font-medium">{{ item.title }}</p>
-                <p class="mt-1 text-sm text-slate-600">{{ item.date }} · {{ item.start_time }}–{{ item.end_time }}</p>
-                <p v-if="item.location" class="text-sm text-slate-600">Адрес: {{ item.location }}</p>
-                <a v-if="item.online_link" :href="item.online_link" target="_blank" rel="noopener" class="text-sm text-indigo-600 underline">Онлайн-ссылка</a>
-              </div>
-              <p v-if="(schedules[course.id] || []).length === 0" class="mt-2 text-sm text-slate-500">Расписание пока не добавлено.</p>
-            </div>
-          </div>
-          <div class="mt-5 space-y-3">
-            <div class="rounded-lg border border-slate-200 p-4">
-              <h4 class="font-semibold">Задания и тесты</h4>
-              <div v-for="assignment in assignments[course.id] || []" :key="assignment.id" class="mt-3 rounded-lg bg-slate-50 p-4">
-                <p class="font-medium">{{ assignment.is_test ? 'Тест' : 'Задание' }}: {{ assignment.title }}</p>
-                <p v-if="assignment.description" class="mt-1 text-sm text-slate-600">{{ assignment.description }}</p>
-                <p class="mt-1 text-xs text-slate-500">
-                  Макс. балл: {{ assignment.max_score }}
-                  <span v-if="assignment.due_date"> · срок: {{ new Date(assignment.due_date).toLocaleString() }}</span>
-                </p>
-                <div v-if="assignment.submission" class="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
-                  <p>
-                    Статус:
-                    <span v-if="assignment.submission.status === 'graded'" class="font-semibold text-emerald-700">Проверено</span>
-                    <span v-else class="font-semibold text-amber-700">Отправлено на проверку</span>
-                  </p>
-                  <p v-if="assignment.submission.grade" class="mt-1">
-                    Балл: {{ assignment.submission.grade.score }} / {{ assignment.max_score }}
-                  </p>
-                  <p v-if="assignment.submission.grade?.feedback" class="mt-1 text-slate-600">
-                    Комментарий: {{ assignment.submission.grade.feedback }}
-                  </p>
-                  <a v-if="assignment.submission.file" :href="assignment.submission.file" target="_blank" rel="noopener" class="mt-2 inline-block text-indigo-600 underline">
-                    Открыть отправленный файл
-                  </a>
+      <div class="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside class="h-fit rounded-2xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-24">
+          <button
+            type="button"
+            class="flex w-full items-center rounded-xl px-4 py-3 text-left font-semibold"
+            :class="studentSection === 'courses' ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-slate-100'"
+            @click="studentSection = 'courses'"
+          >
+            Мои курсы
+          </button>
+          <button
+            type="button"
+            class="mt-1 flex w-full items-center rounded-xl px-4 py-3 text-left font-semibold"
+            :class="studentSection === 'progress' ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-slate-100'"
+            @click="studentSection = 'progress'"
+          >
+            Успеваемость
+          </button>
+        </aside>
+
+        <div>
+          <div v-if="studentSection === 'courses'">
+            <h2 class="text-xl font-bold">Курсы</h2>
+            <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <button
+                v-for="course in studentCourses"
+                :key="course.id"
+                type="button"
+                class="overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                @click="router.push(`/courses/${course.id}`)"
+              >
+                <img v-if="course.cover" :src="course.cover" :alt="course.title" class="h-36 w-full object-cover" />
+                <div v-else class="flex h-36 items-center justify-center bg-gradient-to-br from-indigo-500 to-violet-600 text-4xl font-bold text-white">
+                  {{ course.title.charAt(0).toUpperCase() }}
                 </div>
-                <div v-if="assignment.is_test" class="mt-3 space-y-3">
-                  <div v-for="question in assignment.questions" :key="question.id" class="rounded-lg border border-slate-200 bg-white p-3">
-                    <p class="text-sm font-medium">{{ question.order }}. {{ question.text }} <span class="text-slate-500">({{ question.points }} балл.)</span></p>
-                    <div v-if="question.question_type === 'text'" class="mt-2">
-                      <input
-                        :value="(studentAnswers[assignment.id]?.[question.id] as string) || ''"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                        @input="setQuestionAnswer(assignment.id, question.id, ($event.target as HTMLInputElement).value)"
-                      />
-                    </div>
-                    <div v-else-if="question.question_type === 'single'" class="mt-2 space-y-1">
-                      <label v-for="choice in question.choices" :key="choice" class="flex items-center gap-2 text-sm">
-                        <input type="radio" :name="`q-${question.id}`" :value="choice" @change="setQuestionAnswer(assignment.id, question.id, choice)" />
-                        {{ choice }}
-                      </label>
-                    </div>
-                    <div v-else class="mt-2 space-y-1">
-                      <label v-for="choice in question.choices" :key="choice" class="flex items-center gap-2 text-sm">
-                        <input type="checkbox" :value="choice" @change="toggleMultipleAnswer(assignment.id, question.id, choice, $event)" />
-                        {{ choice }}
-                      </label>
-                    </div>
-                  </div>
+                <div class="p-5">
+                  <h3 class="text-lg font-bold">{{ course.title }}</h3>
+                  <p class="mt-2 line-clamp-2 text-sm text-slate-600">{{ course.description || 'Описание не указано' }}</p>
+                  <p class="mt-3 text-xs font-semibold text-indigo-600">Открыть материалы →</p>
                 </div>
-                <div v-else class="mt-3">
-                  <textarea
-                    :value="studentTextAnswers[assignment.id] || ''"
-                    rows="4"
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="Введите ответ"
-                    @input="setTextAnswer(assignment.id, ($event.target as HTMLTextAreaElement).value)"
-                  ></textarea>
-                </div>
-                <label class="mt-3 block text-sm">
-                  Файл ответа
-                  <input type="file" class="mt-1 block text-sm" @change="onSubmissionFile(assignment.id, $event)" />
-                </label>
-                <button type="button" class="mt-3 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white" @click="submitAssignment(course.id, assignment)">
-                  Отправить
-                </button>
-              </div>
-              <p v-if="(assignments[course.id] || []).length === 0" class="mt-2 text-sm text-slate-500">Заданий пока нет.</p>
-            </div>
-            <div v-for="lesson in lessons[course.id] || []" :key="lesson.id" class="rounded-lg border border-slate-200 p-4">
-              <div class="flex items-start justify-between gap-3">
-                <div>
-                  <p class="font-semibold">{{ lesson.order }}. {{ lesson.title }}</p>
-                  <p v-if="lesson.content" class="mt-2 text-sm text-slate-600">{{ lesson.content }}</p>
-                </div>
-                <span v-if="lesson.completed" class="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700">Завершён</span>
-              </div>
-              <a v-if="lesson.pdf" :href="lesson.pdf" target="_blank" rel="noopener" class="mt-3 inline-block text-sm text-indigo-600 underline">
-                Просмотреть PDF
-              </a>
-              <button v-if="!lesson.completed" type="button" class="mt-3 block rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white" @click="completeLesson(course.id, lesson)">
-                Отметить завершённым
               </button>
             </div>
-            <p v-if="(lessons[course.id] || []).length === 0" class="text-slate-500">В этом курсе пока нет уроков.</p>
+            <p v-if="studentCourses.length === 0" class="mt-4 text-slate-500">У вас пока нет курсов.</p>
           </div>
-        </article>
+
+          <div v-else>
+            <h2 class="text-xl font-bold">Успеваемость</h2>
+            <div class="mt-4 grid gap-4 sm:grid-cols-2">
+              <article v-for="course in studentCourses" :key="course.id" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h3 class="font-bold">{{ course.title }}</h3>
+                <div v-if="courseProgress[course.id]" class="mt-4 grid grid-cols-2 gap-3">
+                  <div class="rounded-xl bg-indigo-50 p-3"><p class="text-xs text-slate-500">Прохождение</p><p class="mt-1 text-2xl font-bold text-indigo-700">{{ courseProgress[course.id].course_percent }}%</p></div>
+                  <div class="rounded-xl bg-emerald-50 p-3"><p class="text-xs text-slate-500">Итоговый балл</p><p class="mt-1 text-2xl font-bold text-emerald-700">{{ courseProgress[course.id].final_score.percent }}%</p></div>
+                  <p class="text-sm text-slate-600">Уроки: {{ courseProgress[course.id].lessons.completed }} / {{ courseProgress[course.id].lessons.total }}</p>
+                  <p class="text-sm text-slate-600">Оценено: {{ courseProgress[course.id].assignments.graded }} / {{ courseProgress[course.id].assignments.total }}</p>
+                </div>
+                <div v-if="courseProgress[course.id]?.history.length" class="mt-4 border-t border-slate-100 pt-3">
+                  <p class="text-sm font-semibold">Последние оценки</p>
+                  <div v-for="item in courseProgress[course.id].history" :key="item.submission_id" class="mt-2 text-sm">
+                    <p class="font-medium">{{ item.assignment }}</p>
+                    <p class="text-slate-600">{{ item.status === 'graded' ? 'Проверено' : 'Отправлено' }}<span v-if="item.score !== null"> · {{ item.score }} / {{ item.max_score }}</span></p>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </DefaultLayout>

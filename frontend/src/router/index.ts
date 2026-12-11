@@ -4,6 +4,7 @@ import RegisterView from '../views/RegisterView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import AdminView from '../views/AdminView.vue'
 import InviteView from '../views/InviteView.vue'
+import StudentCourseView from '../views/StudentCourseView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -11,7 +12,12 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      redirect: '/dashboard',
+      redirect: () => {
+        const auth = useAuthStore()
+        if (!auth.user?.is_active) return '/login'
+        if (auth.user.role === 'admin') return '/admin'
+        return '/dashboard'
+      },
     },
     {
       path: '/login',
@@ -37,6 +43,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/courses/:id',
+      name: 'student-course',
+      component: StudentCourseView,
+      meta: { requiresAuth: true, roles: ['student'] },
+    },
+    {
       path: '/admin',
       name: 'admin',
       component: AdminView,
@@ -57,7 +69,7 @@ router.beforeEach((to) => {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.meta.guestOnly && user?.is_active) {
-    return { name: 'dashboard' }
+    return { name: user.role === 'admin' ? 'admin' : 'dashboard' }
   }
   if (to.meta.inviteRequired && typeof to.query.invite !== 'string') {
     return { name: 'login' }

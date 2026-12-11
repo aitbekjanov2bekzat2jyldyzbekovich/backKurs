@@ -113,6 +113,10 @@ class LoginView(APIView):
                 {'detail': 'This account has been blocked.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if user.is_superuser and (user.role != User.Role.ADMIN or not user.is_staff):
+            user.role = User.Role.ADMIN
+            user.is_staff = True
+            user.save(update_fields=('role', 'is_staff'))
 
         refresh = RefreshToken.for_user(user)
         return Response({
@@ -156,7 +160,7 @@ def user_payload(user):
         'email': user.email,
         'first_name': user.first_name,
         'last_name': user.last_name,
-        'role': user.role,
+        'role': User.Role.ADMIN if user.is_superuser else user.role,
         'is_active': user.is_active,
     }
 

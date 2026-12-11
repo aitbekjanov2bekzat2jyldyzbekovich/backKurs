@@ -12,6 +12,12 @@ class User(AbstractUser):
 
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.STUDENT)
 
+    def save(self, *args, **kwargs):
+        if self.is_superuser:
+            self.role = self.Role.ADMIN
+            self.is_staff = True
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.get_full_name() or self.username
 

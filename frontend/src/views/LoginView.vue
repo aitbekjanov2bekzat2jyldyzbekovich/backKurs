@@ -14,8 +14,9 @@ const error = ref('')
 async function submit() {
   error.value = ''
   try {
-    await auth.login(username.value, password.value)
-    await router.replace(typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard')
+    const user = await auth.login(username.value, password.value)
+    const requestedRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
+    await router.replace(requestedRedirect || (user.role === 'admin' ? '/admin' : '/dashboard'))
   } catch (e: any) {
     error.value = e?.response?.data?.detail || 'Не удалось войти.'
   }

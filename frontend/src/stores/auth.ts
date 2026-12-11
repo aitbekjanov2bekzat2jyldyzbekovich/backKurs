@@ -16,7 +16,20 @@ export interface AuthUser {
 
 export const useAuthStore = defineStore('auth', () => {
   const storedUser = localStorage.getItem('auth_user')
-  const user = ref<AuthUser | null>(storedUser ? JSON.parse(storedUser) : null)
+  const accessToken = localStorage.getItem('access_token')
+  let initialUser: AuthUser | null = null
+
+  if (storedUser && accessToken) {
+    try {
+      initialUser = JSON.parse(storedUser) as AuthUser
+    } catch {
+      localStorage.removeItem('auth_user')
+    }
+  } else {
+    localStorage.removeItem('auth_user')
+  }
+
+  const user = ref<AuthUser | null>(initialUser)
   const loading = ref(false)
 
   function saveSession(payload: { user: AuthUser; access: string; refresh: string }) {

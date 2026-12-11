@@ -9,7 +9,7 @@ class IsAdmin(BasePermission):
             request.user
             and request.user.is_authenticated
             and request.user.is_active
-            and request.user.role == User.Role.ADMIN
+            and (request.user.role == User.Role.ADMIN or request.user.is_superuser)
         )
 
 
@@ -19,7 +19,7 @@ class IsTeacherOrAdmin(BasePermission):
             request.user
             and request.user.is_authenticated
             and request.user.is_active
-            and request.user.role in (User.Role.TEACHER, User.Role.ADMIN)
+            and (request.user.role in (User.Role.TEACHER, User.Role.ADMIN) or request.user.is_superuser)
         )
 
 
