@@ -25,7 +25,7 @@ async function submit() {
 
 <template>
   <DefaultLayout>
-    <div class="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+    <div class="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
       <h1 class="text-2xl font-bold">Вход</h1>
       <form class="mt-6 space-y-4" @submit.prevent="submit">
         <label class="block text-sm font-medium">

@@ -36,12 +36,21 @@ async function joinCourse() {
   }
 }
 
+async function switchAccount() {
+  try {
+    await auth.logout()
+    await router.replace(`/invite/${String(route.params.code)}`)
+  } catch (e: any) {
+    error.value = e?.response?.data?.detail || 'Не удалось выйти из аккаунта.'
+  }
+}
+
 onMounted(loadInvite)
 </script>
 
 <template>
   <DefaultLayout>
-    <div class="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+    <div class="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
       <p v-if="loading" class="text-slate-500">Проверяем приглашение...</p>
       <p v-else-if="error" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-700">{{ error }}</p>
       <template v-else-if="invite">
@@ -53,12 +62,23 @@ onMounted(loadInvite)
           {{ invite.course.format === 'online' ? 'Формат: онлайн' : `Формат: офлайн · ${invite.course.address}` }}
         </p>
 
-        <button v-if="auth.user?.is_active" type="button" class="mt-6 rounded-lg bg-indigo-600 px-5 py-2.5 font-semibold text-white" @click="joinCourse">
+        <button v-if="auth.user?.is_active && auth.user.role === 'student'" type="button" class="mt-6 rounded-lg bg-indigo-600 px-5 py-2.5 font-semibold text-white" @click="joinCourse">
           Записаться на курс
         </button>
-        <RouterLink v-else :to="{ name: 'register', query: { invite: String(route.params.code) } }" class="mt-6 inline-block rounded-lg bg-indigo-600 px-5 py-2.5 font-semibold text-white">
-          Зарегистрироваться и записаться
-        </RouterLink>
+        <div v-else-if="!auth.user?.is_active" class="mt-6 flex flex-wrap gap-3">
+          <RouterLink :to="{ name: 'login', query: { redirect: `/invite/${String(route.params.code)}` } }" class="rounded-lg border border-slate-300 px-5 py-2.5 font-semibold text-slate-700">
+            Войти как ученик
+          </RouterLink>
+          <RouterLink :to="{ name: 'register', query: { invite: String(route.params.code) } }" class="rounded-lg bg-indigo-600 px-5 py-2.5 font-semibold text-white">
+            Создать аккаунт и записаться
+          </RouterLink>
+        </div>
+        <div v-else class="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p class="text-sm text-amber-800">Сейчас выполнен вход не как ученик. Войдите в аккаунт ученика или создайте новый.</p>
+          <button type="button" class="mt-3 rounded-lg bg-indigo-600 px-5 py-2.5 font-semibold text-white" @click="switchAccount">
+            Выйти и продолжить
+          </button>
+        </div>
       </template>
     </div>
   </DefaultLayout>

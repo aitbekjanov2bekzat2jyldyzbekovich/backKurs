@@ -13,3 +13,75 @@ body {
   min-height: 100vh;
   margin: 0;
 }
+
+.app-page-enter-active,
+.app-page-leave-active {
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.app-page-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.app-page-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.lesson-panel-enter-active,
+.lesson-panel-leave-active {
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  transition: grid-template-rows 220ms ease, opacity 180ms ease;
+}
+
+.lesson-panel-enter-from,
+.lesson-panel-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.animated-layout button,
+.animated-layout a {
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.animated-layout button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.animated-layout main article {
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.animated-layout main article:hover {
+  border-color: rgb(203 213 225);
+  box-shadow: 0 8px 20px rgb(15 23 42 / 6%);
+}
+
+.animated-layout main input,
+.animated-layout main textarea,
+.animated-layout main select {
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-page-enter-active,
+  .app-page-leave-active,
+  .lesson-panel-enter-active,
+  .lesson-panel-leave-active,
+  .animated-layout button,
+  .animated-layout a,
+  .animated-layout main article,
+  .animated-layout main input,
+  .animated-layout main textarea,
+  .animated-layout main select {
+    transition-duration: 0.01ms !important;
+  }
+
+  .animated-layout button:not(:disabled):hover {
+    transform: none;
+  }
+}

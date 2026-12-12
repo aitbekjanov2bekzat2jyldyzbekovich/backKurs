@@ -23,6 +23,7 @@ from .models import (
     Grade,
     Lesson,
     LessonProgress,
+    Notification,
     Question,
     Schedule,
     Submission,
@@ -83,6 +84,20 @@ class RegisterView(APIView):
                 Enrollment.objects.create(course=invite.course, student=user)
                 invite.uses += 1
                 invite.save(update_fields=('uses',))
+                create_notification(
+                    invite.course.teacher,
+                    Notification.Event.COURSE_ENROLLED,
+                    'Новый ученик на курсе',
+                    f'{user.username} записался на курс «{invite.course.title}».',
+                    f'/teacher/courses/{invite.course_id}/students',
+                )
+                create_notification(
+                    user,
+                    Notification.Event.COURSE_ENROLLED,
+                    'Вы записаны на курс',
+                    f'Вы успешно записались на курс «{invite.course.title}».',
+                    f'/courses/{invite.course_id}',
+                )
 
         refresh = RefreshToken.for_user(user)
         return Response(
@@ -118,6 +133,13 @@ class LoginView(APIView):
             user.is_staff = True
             user.save(update_fields=('role', 'is_staff'))
 
+        create_notification(
+            user,
+            Notification.Event.LOGIN,
+            'Вход выполнен',
+            'Вы успешно вошли в аккаунт.',
+            '/admin' if user.role == User.Role.ADMIN else '/dashboard',
+        )
         refresh = RefreshToken.for_user(user)
         return Response({
             'user': user_payload(user),
@@ -163,6 +185,84 @@ def user_payload(user):
         'role': User.Role.ADMIN if user.is_superuser else user.role,
         'is_active': user.is_active,
     }
+
+
+def create_notification(recipient, event, title, message, link=''):
+    Notification.objects.create(
+        recipient=recipient,
+        event=event,
+        title=title,
+        message=message,
+        link=link,
+    )
+
+
+def notify_course_students(course, event, title, message, link=''):
+    enrollments = course.enrollments.filter(
+        status=Enrollment.Status.ACTIVE,
+    ).select_related('student')
+    for enrollment in enrollments:
+        create_notification(enrollment.student, event, title, message, link)
+
+
+def notification_payload(notification):
+    return {
+        'id': notification.id,
+        'event': notification.event,
+        'title': notification.title,
+        'message': notification.message,
+        'link': notification.link,
+        'is_read': notification.is_read,
+        'created_at': notification.created_at.isoformat(),
+    }
+
+
+class UserNotificationsView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        notifications = Notification.objects.filter(
+            recipient=request.user,
+        ).order_by('-created_at', '-id')[:30]
+        unread_count = Notification.objects.filter(
+            recipient=request.user,
+            is_read=False,
+        ).count()
+        return Response({
+            'notifications': [notification_payload(item) for item in notifications],
+            'unread_count': unread_count,
+        })
+
+
+class UserNotificationReadView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, notification_id):
+        updated = Notification.objects.filter(
+            id=notification_id,
+            recipient=request.user,
+            is_read=False,
+        ).update(is_read=True)
+        if not updated and not Notification.objects.filter(
+            id=notification_id,
+            recipient=request.user,
+        ).exists():
+            return Response(
+                {'detail': 'Уведомление не найдено.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({'detail': 'Уведомление прочитано.'})
+
+
+class UserNotificationsReadAllView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request):
+        Notification.objects.filter(
+            recipient=request.user,
+            is_read=False,
+        ).update(is_read=True)
+        return Response({'detail': 'Все уведомления прочитаны.'})
 
 
 class AdminStatsView(APIView):
@@ -372,6 +472,20 @@ class InviteJoinView(APIView):
             if created:
                 invite.uses += 1
                 invite.save(update_fields=('uses',))
+                create_notification(
+                    invite.course.teacher,
+                    Notification.Event.COURSE_ENROLLED,
+                    'Новый ученик на курсе',
+                    f'{request.user.username} записался на курс «{invite.course.title}».',
+                    f'/teacher/courses/{invite.course_id}/students',
+                )
+                create_notification(
+                    request.user,
+                    Notification.Event.COURSE_ENROLLED,
+                    'Вы записаны на курс',
+                    f'Вы успешно записались на курс «{invite.course.title}».',
+                    f'/courses/{invite.course_id}',
+                )
         return Response({
             'detail': 'Вы добавлены на курс.' if created else 'Вы уже записаны на этот курс.',
             'course': course_payload(invite.course, request),
@@ -617,6 +731,33 @@ class TeacherCourseDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class TeacherCourseStudentsView(APIView):
+    permission_classes = (IsTeacherOrAdmin,)
+
+    def get(self, request, course_id):
+        course = Course.objects.filter(id=course_id).first()
+        if course is None:
+            return Response({'detail': 'Курс не найден.'}, status=status.HTTP_404_NOT_FOUND)
+        if course.teacher_id != request.user.id and request.user.role != User.Role.ADMIN:
+            return Response(
+                {'detail': 'У вас нет доступа к этому курсу.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        enrollments = Enrollment.objects.filter(
+            course=course,
+            status=Enrollment.Status.ACTIVE,
+        ).select_related('student').order_by('-joined_at')
+        return Response([{
+            'id': enrollment.student_id,
+            'username': enrollment.student.username,
+            'first_name': enrollment.student.first_name,
+            'last_name': enrollment.student.last_name,
+            'email': enrollment.student.email,
+            'joined_at': enrollment.joined_at.isoformat(),
+        } for enrollment in enrollments])
+
+
 def lesson_payload(lesson, request=None, student=None):
     pdf = None
     if lesson.pdf:
@@ -712,6 +853,13 @@ class TeacherCourseLessonsView(APIView):
                 pdf=request.FILES.get('pdf'),
                 order=order,
             )
+        notify_course_students(
+            course,
+            Notification.Event.LESSON_UPDATED,
+            'Добавлен новый урок',
+            f'В курсе «{course.title}» добавлен урок «{lesson.title}».',
+            f'/courses/{course.id}',
+        )
         return Response(lesson_payload(lesson, request), status=status.HTTP_201_CREATED)
 
 
@@ -737,6 +885,12 @@ class TeacherLessonDetailView(APIView):
         lesson, error = self.get_lesson(request, lesson_id)
         if error:
             return error
+        original_values = (
+            lesson.title,
+            lesson.content,
+            lesson.order,
+            lesson.pdf.name if lesson.pdf else None,
+        )
         if 'title' in request.data:
             title = str(request.data['title']).strip()
             if not title:
@@ -794,6 +948,20 @@ class TeacherLessonDetailView(APIView):
                 lesson.pdf.delete(save=False)
             lesson.pdf = None
         lesson.save()
+        updated_values = (
+            lesson.title,
+            lesson.content,
+            lesson.order,
+            lesson.pdf.name if lesson.pdf else None,
+        )
+        if updated_values != original_values:
+            notify_course_students(
+            lesson.course,
+            Notification.Event.LESSON_UPDATED,
+            'Урок обновлён',
+            f'В курсе «{lesson.course.title}» обновлён урок «{lesson.title}».',
+            f'/courses/{lesson.course_id}',
+            )
         return Response(lesson_payload(lesson, request))
 
     def delete(self, request, lesson_id):
@@ -1704,6 +1872,11 @@ class StudentAssignmentSubmitView(APIView):
                 'status': Submission.Status.SUBMITTED,
             },
         )
+        if not created and submission.status == Submission.Status.GRADED:
+            return Response(
+                {'detail': 'Проверенную работу нельзя отправить повторно.'},
+                status=status.HTTP_409_CONFLICT,
+            )
         submission.answer = answer
         submission.answers = answers
         submission.status = Submission.Status.SUBMITTED
@@ -1711,6 +1884,14 @@ class StudentAssignmentSubmitView(APIView):
             submission.file = uploaded_file
         submission.submitted_at = timezone.now()
         submission.save()
+
+        create_notification(
+            assignment.course.teacher,
+            Notification.Event.SUBMISSION_SUBMITTED,
+            'Получена новая работа',
+            f'{request.user.username} отправил работу «{assignment.title}» по курсу «{assignment.course.title}».',
+            f'/teacher/courses/{assignment.course_id}/students',
+        )
 
         if assignment.is_test:
             score = Decimal('0')
@@ -1745,6 +1926,13 @@ class StudentAssignmentSubmitView(APIView):
             )
             submission.status = Submission.Status.GRADED
             submission.save(update_fields=('status',))
+            create_notification(
+                request.user,
+                Notification.Event.SUBMISSION_GRADED,
+                'Тест проверен',
+                f'Ваш результат за тест «{assignment.title}»: {score} из {assignment.max_score}.',
+                f'/courses/{assignment.course_id}',
+            )
 
         return Response(
             student_assignment_payload(assignment, submission, request),
@@ -1860,6 +2048,13 @@ class TeacherSubmissionGradeView(APIView):
         )
         submission.status = Submission.Status.GRADED
         submission.save(update_fields=('status',))
+        create_notification(
+            submission.student,
+            Notification.Event.SUBMISSION_GRADED,
+            'Работа проверена',
+            f'Ваша работа «{submission.assignment.title}» оценена: {score} из {submission.assignment.max_score}.',
+            f'/courses/{submission.assignment.course_id}',
+        )
         submission = Submission.objects.select_related('grade', 'student', 'assignment').get(id=submission.id)
         return Response(submission_payload(submission, request))
 
@@ -2019,7 +2214,11 @@ class AdminGradeDetailView(APIView):
 
     def patch(self, request, grade_id):
         try:
-            grade = Grade.objects.select_related('submission').get(id=grade_id)
+            grade = Grade.objects.select_related(
+                'submission',
+                'submission__student',
+                'submission__assignment',
+            ).get(id=grade_id)
         except Grade.DoesNotExist:
             return Response({'detail': 'Grade not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -2041,6 +2240,14 @@ class AdminGradeDetailView(APIView):
             grade.feedback = str(request.data['feedback'])
         grade.graded_by = request.user
         grade.save()
+        submission = grade.submission
+        create_notification(
+            submission.student,
+            Notification.Event.SUBMISSION_GRADED,
+            'Работа проверена',
+            f'Ваша работа «{submission.assignment.title}» оценена: {grade.score} из {submission.assignment.max_score}.',
+            f'/courses/{submission.assignment.course_id}',
+        )
         return Response(grade_payload(grade))
 
 

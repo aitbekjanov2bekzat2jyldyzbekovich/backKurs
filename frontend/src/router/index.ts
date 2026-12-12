@@ -5,6 +5,9 @@ import DashboardView from '../views/DashboardView.vue'
 import AdminView from '../views/AdminView.vue'
 import InviteView from '../views/InviteView.vue'
 import StudentCourseView from '../views/StudentCourseView.vue'
+import CourseEditView from '../views/CourseEditView.vue'
+import TeacherCourseView from '../views/TeacherCourseView.vue'
+import TeacherCourseStudentsView from '../views/TeacherCourseStudentsView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -47,6 +50,24 @@ const router = createRouter({
       name: 'student-course',
       component: StudentCourseView,
       meta: { requiresAuth: true, roles: ['student'] },
+    },
+    {
+      path: '/courses/:id/edit',
+      name: 'course-edit',
+      component: CourseEditView,
+      meta: { requiresAuth: true, roles: ['teacher', 'admin'] },
+    },
+    {
+      path: '/teacher/courses/:id',
+      name: 'teacher-course',
+      component: TeacherCourseView,
+      meta: { requiresAuth: true, roles: ['teacher', 'admin'] },
+    },
+    {
+      path: '/teacher/courses/:id/students',
+      name: 'teacher-course-students',
+      component: TeacherCourseStudentsView,
+      meta: { requiresAuth: true, roles: ['teacher', 'admin'] },
     },
     {
       path: '/admin',

@@ -14,6 +14,7 @@ from .models import (
     Grade,
     Lesson,
     LessonProgress,
+    Notification,
     Question,
     Schedule,
     Submission,
@@ -147,6 +148,12 @@ class AuthenticationTests(TestCase):
         )
 
         self.assertEqual(login.status_code, 200)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=user,
+                event=Notification.Event.LOGIN,
+            ).exists()
+        )
         access = login.json()['access']
         me = self.client.get(
             '/api/auth/me/',
@@ -203,8 +210,58 @@ class CourseInviteTests(TestCase):
         self.assertTrue(
             Enrollment.objects.filter(course=self.course, student=student).exists()
         )
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.teacher,
+                event=Notification.Event.COURSE_ENROLLED,
+            ).exists()
+        )
         invite.refresh_from_db()
         self.assertEqual(invite.uses, 1)
+
+    def test_user_can_only_read_and_mark_own_notifications(self):
+        own_notification = Notification.objects.create(
+            recipient=self.teacher,
+            event=Notification.Event.LOGIN,
+            title='Вход выполнен',
+            message='Вы вошли.',
+        )
+        other_user = User.objects.create_user(
+            username='another-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        other_notification = Notification.objects.create(
+            recipient=other_user,
+            event=Notification.Event.LOGIN,
+            title='Вход выполнен',
+            message='Вы вошли.',
+        )
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.teacher.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        headers = {'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}"}
+
+        response = self.client.get('/api/notifications/', **headers)
+        self.assertEqual(response.status_code, 200)
+        notification_ids = [item['id'] for item in response.json()['notifications']]
+        self.assertIn(own_notification.id, notification_ids)
+        self.assertNotIn(other_notification.id, notification_ids)
+
+        foreign_read = self.client.patch(
+            f'/api/notifications/{other_notification.id}/read/',
+            **headers,
+        )
+        self.assertEqual(foreign_read.status_code, 404)
+        own_read = self.client.patch(
+            f'/api/notifications/{own_notification.id}/read/',
+            **headers,
+        )
+        self.assertEqual(own_read.status_code, 200)
+        own_notification.refresh_from_db()
+        self.assertTrue(own_notification.is_read)
 
     def test_invite_expiry_and_max_uses_are_enforced(self):
         expired = CourseInvite.objects.create(
@@ -307,8 +364,25 @@ class GradeProgressTests(TestCase):
         self.submission.refresh_from_db()
         self.assertEqual(self.submission.status, Submission.Status.GRADED)
         self.assertEqual(str(self.submission.grade.score), '85.00')
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.student,
+                event=Notification.Event.SUBMISSION_GRADED,
+                message__contains='85',
+            ).exists()
+        )
 
         student_headers = self.login(self.student)
+        resubmission = self.client.post(
+            f'/api/courses/{self.course.id}/assignments/{self.assignment.id}/submit/',
+            {'answer': 'Изменённый ответ'},
+            content_type='application/json',
+            **student_headers,
+        )
+        self.assertEqual(resubmission.status_code, 409)
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.answer, 'My answer')
+
         progress = self.client.get(
             f'/api/courses/{self.course.id}/progress/',
             **student_headers,
@@ -357,6 +431,12 @@ class StudentSubmissionTests(TestCase):
         submission = Submission.objects.get(assignment=assignment, student=self.student)
         self.assertEqual(submission.status, Submission.Status.SUBMITTED)
         self.assertTrue(submission.file)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.teacher,
+                event=Notification.Event.SUBMISSION_SUBMITTED,
+            ).exists()
+        )
 
     def test_test_submission_is_graded(self):
         assignment = Assignment.objects.create(
@@ -385,6 +465,12 @@ class StudentSubmissionTests(TestCase):
         submission = Submission.objects.get(assignment=assignment, student=self.student)
         self.assertEqual(submission.status, Submission.Status.GRADED)
         self.assertEqual(str(submission.grade.score), '10.00')
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.student,
+                event=Notification.Event.SUBMISSION_GRADED,
+            ).exists()
+        )
 
 
 class AssignmentTestTests(TestCase):
@@ -554,6 +640,13 @@ class LessonTests(TestCase):
         )
         self.assertEqual(created.status_code, 201)
         lesson_id = created.json()['id']
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.student,
+                event=Notification.Event.LESSON_UPDATED,
+                title='Добавлен новый урок',
+            ).exists()
+        )
 
         edited = self.client.patch(
             f'/api/teacher/lessons/{lesson_id}/',
@@ -562,6 +655,26 @@ class LessonTests(TestCase):
             **self.teacher_headers,
         )
         self.assertEqual(edited.status_code, 200)
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.student,
+                event=Notification.Event.LESSON_UPDATED,
+            ).count(),
+            2,
+        )
+        self.client.patch(
+            f'/api/teacher/lessons/{lesson_id}/',
+            {'title': 'Updated lesson'},
+            content_type='application/json',
+            **self.teacher_headers,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.student,
+                event=Notification.Event.LESSON_UPDATED,
+            ).count(),
+            2,
+        )
 
         deleted = self.client.delete(
             f'/api/teacher/lessons/{lesson_id}/',

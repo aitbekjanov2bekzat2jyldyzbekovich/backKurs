@@ -32,7 +32,7 @@ async function submit() {
 
 <template>
   <DefaultLayout>
-    <div class="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+    <div class="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
       <h1 class="text-2xl font-bold">Регистрация</h1>
       <form class="mt-6 grid gap-4 sm:grid-cols-2" @submit.prevent="submit">
         <label class="block text-sm font-medium sm:col-span-2">

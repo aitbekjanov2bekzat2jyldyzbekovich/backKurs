@@ -22,6 +22,33 @@ class User(AbstractUser):
         return self.get_full_name() or self.username
 
 
+class Notification(models.Model):
+    class Event(models.TextChoices):
+        LOGIN = 'login', 'Login'
+        COURSE_ENROLLED = 'course_enrolled', 'Course enrollment'
+        LESSON_UPDATED = 'lesson_updated', 'Lesson updated'
+        SUBMISSION_SUBMITTED = 'submission_submitted', 'Submission received'
+        SUBMISSION_GRADED = 'submission_graded', 'Submission graded'
+
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+    )
+    event = models.CharField(max_length=32, choices=Event.choices)
+    title = models.CharField(max_length=200)
+    message = models.CharField(max_length=500)
+    link = models.CharField(max_length=255, blank=True)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-id')
+
+    def __str__(self):
+        return f'{self.title} - {self.recipient}'
+
+
 class Course(models.Model):
     class Format(models.TextChoices):
         ONLINE = 'online', 'Онлайн'
