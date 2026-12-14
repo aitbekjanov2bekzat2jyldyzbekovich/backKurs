@@ -263,6 +263,40 @@ class CourseInviteTests(TestCase):
         own_notification.refresh_from_db()
         self.assertTrue(own_notification.is_read)
 
+    def test_user_can_clear_only_own_notifications(self):
+        own_notification = Notification.objects.create(
+            recipient=self.teacher,
+            event=Notification.Event.LOGIN,
+            title='Вход выполнен',
+            message='Вы вошли.',
+        )
+        other_user = User.objects.create_user(
+            username='another-notification-user',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        other_notification = Notification.objects.create(
+            recipient=other_user,
+            event=Notification.Event.LOGIN,
+            title='Вход выполнен',
+            message='Вы вошли.',
+        )
+        login = self.client.post(
+            '/api/auth/login/',
+            {'username': self.teacher.username, 'password': 'StrongPassword123'},
+            content_type='application/json',
+        )
+        headers = {'HTTP_AUTHORIZATION': f"Bearer {login.json()['access']}"}
+
+        response = self.client.delete('/api/notifications/clear/', **headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            Notification.objects.filter(id=own_notification.id).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(id=other_notification.id).exists()
+        )
+
     def test_invite_expiry_and_max_uses_are_enforced(self):
         expired = CourseInvite.objects.create(
             course=self.course,
@@ -860,6 +894,28 @@ class AdminPanelTests(TestCase):
         )
         self.assertEqual(deleted.status_code, 204)
         self.assertFalse(User.objects.filter(id=user.id).exists())
+
+    def test_expired_courses_are_deleted_automatically(self):
+        teacher = User.objects.create_user(
+            username='expiry-teacher',
+            password='StrongPassword123',
+            role=User.Role.TEACHER,
+        )
+        expired = Course.objects.create(
+            title='Expired course',
+            teacher=teacher,
+            end_date=timezone.localdate() - timedelta(days=1),
+        )
+        active = Course.objects.create(
+            title='Active course',
+            teacher=teacher,
+            end_date=timezone.localdate() + timedelta(days=1),
+        )
+
+        response = self.client.get('/api/admin/stats/', **self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Course.objects.filter(id=expired.id).exists())
+        self.assertTrue(Course.objects.filter(id=active.id).exists())
 
     def test_admin_can_block_course_and_edit_grade(self):
         teacher = User.objects.create_user(

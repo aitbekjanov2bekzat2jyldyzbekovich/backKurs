@@ -60,6 +60,7 @@ from api.views import (
     TeacherQuestionDetailView,
     TeacherLessonDetailView,
     UserMeView,
+    UserNotificationsClearView,
     UserNotificationReadView,
     UserNotificationsReadAllView,
     UserNotificationsView,
@@ -76,6 +77,7 @@ urlpatterns = [
     path('api/auth/me/', UserMeView.as_view(), name='auth-me'),
     path('api/notifications/', UserNotificationsView.as_view(), name='user-notifications'),
     path('api/notifications/read-all/', UserNotificationsReadAllView.as_view(), name='user-notifications-read-all'),
+    path('api/notifications/clear/', UserNotificationsClearView.as_view(), name='user-notifications-clear'),
     path('api/notifications/<int:notification_id>/read/', UserNotificationReadView.as_view(), name='user-notification-read'),
     path('api/teacher/courses/', TeacherCoursesView.as_view(), name='teacher-courses'),
     path('api/teacher/courses/<int:course_id>/', TeacherCourseDetailView.as_view(), name='teacher-course-detail'),
@@ -113,5 +115,4 @@ urlpatterns = [
     path('api/admin/grades/<int:grade_id>/', AdminGradeDetailView.as_view(), name='admin-grade-detail'),
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

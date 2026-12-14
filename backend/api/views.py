@@ -265,10 +265,34 @@ class UserNotificationsReadAllView(APIView):
         return Response({'detail': 'Все уведомления прочитаны.'})
 
 
+class UserNotificationsClearView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def delete(self, request):
+        deleted_count, _ = Notification.objects.filter(
+            recipient=request.user,
+        ).delete()
+        return Response({
+            'detail': 'Уведомления очищены.',
+            'deleted_count': deleted_count,
+        })
+
+
+def delete_expired_courses():
+    today = timezone.localdate()
+    return Course.objects.filter(
+        end_date__isnull=False,
+        end_date__lte=today,
+    ).delete()[0]
+
+
 class AdminStatsView(APIView):
     permission_classes = (IsAdmin,)
 
     def get(self, request):
+        delete_expired_courses()
+        course_count = Course.objects.count()
+        participant_count = Enrollment.objects.count()
         return Response({
             'users': User.objects.count(),
             'admins': User.objects.filter(role=User.Role.ADMIN).count(),
@@ -278,6 +302,7 @@ class AdminStatsView(APIView):
             'courses': Course.objects.count(),
             'blocked_courses': Course.objects.filter(is_blocked=True).count(),
             'grades': Grade.objects.count(),
+            'average_participants': round(participant_count / course_count, 1) if course_count else 0,
         })
 
 
@@ -2156,6 +2181,7 @@ class AdminCoursesView(APIView):
     permission_classes = (IsAdmin,)
 
     def get(self, request):
+        delete_expired_courses()
         courses = Course.objects.select_related('teacher')
         return Response([{
             'id': course.id,
@@ -2163,6 +2189,8 @@ class AdminCoursesView(APIView):
             'description': course.description,
             'is_blocked': course.is_blocked,
             'created_at': course.created_at.isoformat(),
+            'start_date': course.start_date.isoformat() if course.start_date else None,
+            'end_date': course.end_date.isoformat() if course.end_date else None,
             'teacher': {
                 'id': course.teacher.id,
                 'username': course.teacher.username,
@@ -2194,6 +2222,15 @@ class AdminCourseDetailView(APIView):
             'description': course.description,
             'is_blocked': course.is_blocked,
         })
+
+    def delete(self, request, course_id):
+        try:
+            course = Course.objects.get(id=course_id)
+        except Course.DoesNotExist:
+            return Response({'detail': 'Курс не найден.'}, status=status.HTTP_404_NOT_FOUND)
+        course_title = course.title
+        course.delete()
+        return Response({'detail': f'Курс «{course_title}» удалён.'})
 
 
 class AdminGradesView(APIView):
