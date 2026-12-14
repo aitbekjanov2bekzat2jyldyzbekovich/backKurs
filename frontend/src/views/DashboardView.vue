@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '../api/http'
 import { useAuthStore } from '../stores/auth'
+import { useAlertStore } from '../stores/alert'
 import DefaultLayout from '../layouts/DefaultLayout.vue'
 
 interface Course {
@@ -94,6 +95,7 @@ interface CourseProgress {
 
 const auth = useAuthStore()
 const router = useRouter()
+const alerts = useAlertStore()
 const isTeacher = computed(() => auth.user?.role === 'teacher')
 const courses = ref<Course[]>([])
 type TeacherSection = 'courses' | 'create' | 'edit' | 'profile'
@@ -197,15 +199,19 @@ async function saveCourse() {
   if (form.cover) payload.append('cover', form.cover)
 
   try {
-    if (editingId.value) {
+    const isEditing = editingId.value !== null
+    if (isEditing) {
       await http.patch(`/teacher/courses/${editingId.value}/`, payload)
     } else {
       await http.post('/teacher/courses/', payload)
     }
+    alerts.success(isEditing ? 'Курс изменён.' : 'Курс создан.')
     resetForm()
     await loadCourses()
   } catch (e: any) {
-    error.value = e.response?.data?.detail || 'Не удалось сохранить курс.'
+    const message = e.response?.data?.detail || 'Не удалось сохранить курс.'
+    error.value = message
+    alerts.error(message)
   }
 }
 

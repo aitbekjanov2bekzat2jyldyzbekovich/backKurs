@@ -3,8 +3,10 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '../../api/http'
 import { useAuthStore } from '../../stores/auth'
+import { useAlertStore } from '../../stores/alert'
 
 const auth = useAuthStore()
+const alerts = useAlertStore()
 const router = useRouter()
 interface AppNotification {
   id: number
@@ -93,9 +95,26 @@ async function markAllAsRead() {
       notification.is_read = true
     })
     unreadCount.value = 0
+    alerts.success('Все уведомления прочитаны.')
     notificationError.value = ''
   } catch {
     notificationError.value = 'Не удалось отметить уведомления прочитанными.'
+  }
+}
+
+async function clearNotifications() {
+  try {
+    await http.delete('/notifications/clear/')
+    notifications.value = []
+    toastNotifications.value = []
+    unreadCount.value = 0
+    toastTimers.forEach((timer) => window.clearTimeout(timer))
+    toastTimers.clear()
+    seenNotificationIds = new Set<number>()
+    alerts.success('Уведомления очищены.')
+    notificationError.value = ''
+  } catch {
+    notificationError.value = 'Не удалось очистить уведомления.'
   }
 }
 
@@ -160,14 +179,23 @@ async function logout() {
             >
               <div class="flex items-center justify-between gap-3">
                 <h2 class="font-semibold text-slate-900">Уведомления</h2>
-                <button
-                  v-if="unreadCount"
-                  class="text-xs font-medium text-indigo-600 hover:text-indigo-800"
-                  type="button"
-                  @click="markAllAsRead"
-                >
-                  Прочитать все
-                </button>
+                <div v-if="notifications.length" class="flex items-center gap-3">
+                  <button
+                    v-if="unreadCount"
+                    class="text-xs font-medium text-indigo-600 hover:text-indigo-800"
+                    type="button"
+                    @click="markAllAsRead"
+                  >
+                    Прочитать все
+                  </button>
+                  <button
+                    class="text-xs font-medium text-red-600 hover:text-red-800"
+                    type="button"
+                    @click="clearNotifications"
+                  >
+                    Очистить все
+                  </button>
+                </div>
               </div>
               <p v-if="notificationError" class="mt-2 text-sm text-red-600">{{ notificationError }}</p>
               <p v-if="!notifications.length && !notificationError" class="mt-4 text-sm text-slate-500">

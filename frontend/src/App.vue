@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from './stores/auth'
+import SiteAlerts from './components/common/SiteAlerts.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -12,6 +13,7 @@ const shouldAnimatePage = computed(() => auth.user?.role === 'teacher'
 </script>
 
 <template>
+  <SiteAlerts />
   <RouterView v-slot="{ Component }">
     <Transition :name="shouldAnimatePage ? 'app-page' : ''" mode="out-in">
       <component :is="Component" :key="route.fullPath" />

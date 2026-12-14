@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '../api/http'
 import DefaultLayout from '../layouts/DefaultLayout.vue'
+import { useAlertStore } from '../stores/alert'
 
 interface Course {
   id: number
@@ -54,6 +55,7 @@ interface ScheduleItem {
 
 const route = useRoute()
 const router = useRouter()
+const alerts = useAlertStore()
 const courseId = computed(() => Number(route.params.id))
 const course = ref<Course | null>(null)
 const lessons = ref<Lesson[]>([])
@@ -101,8 +103,11 @@ async function createCourseLink() {
   try {
     const { data } = await http.post(`/teacher/courses/${courseId.value}/invites/`, {})
     inviteUrl.value = `${window.location.origin}/invite/${data.code}`
+    alerts.success('Ссылка-приглашение создана.')
   } catch (e: any) {
-    inviteError.value = e?.response?.data?.detail || 'Не удалось создать ссылку на курс.'
+    const message = e?.response?.data?.detail || 'Не удалось создать ссылку на курс.'
+    inviteError.value = message
+    alerts.error(message)
   } finally {
     inviteLoading.value = false
   }
@@ -112,8 +117,11 @@ async function copyCourseLink() {
   try {
     await navigator.clipboard.writeText(inviteUrl.value)
     copied.value = true
+    alerts.success('Ссылка скопирована.')
   } catch {
-    inviteError.value = 'Не удалось скопировать ссылку.'
+    const message = 'Не удалось скопировать ссылку.'
+    inviteError.value = message
+    alerts.error(message)
   }
 }
 

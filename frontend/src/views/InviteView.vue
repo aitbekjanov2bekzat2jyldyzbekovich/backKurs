@@ -3,11 +3,13 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '../api/http'
 import { useAuthStore } from '../stores/auth'
+import { useAlertStore } from '../stores/alert'
 import DefaultLayout from '../layouts/DefaultLayout.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const alerts = useAlertStore()
 const loading = ref(true)
 const error = ref('')
 const invite = ref<any>(null)
@@ -30,9 +32,12 @@ async function joinCourse() {
   error.value = ''
   try {
     await http.post(`/invites/${String(route.params.code)}/join/`)
+    alerts.success('Вы присоединились к курсу.')
     await router.replace('/dashboard')
   } catch (e: any) {
-    error.value = e.response?.data?.detail || 'Не удалось присоединиться к курсу.'
+    const message = e.response?.data?.detail || 'Не удалось присоединиться к курсу.'
+    error.value = message
+    alerts.error(message)
   }
 }
 

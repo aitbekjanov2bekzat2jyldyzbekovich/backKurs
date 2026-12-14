@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '../api/http'
 import DefaultLayout from '../layouts/DefaultLayout.vue'
+import { useAlertStore } from '../stores/alert'
 
 interface Course {
   id: number
@@ -57,6 +58,7 @@ interface Assignment {
 
 const route = useRoute()
 const router = useRouter()
+const alerts = useAlertStore()
 const courseId = computed(() => Number(route.params.id))
 const loading = ref(true)
 const saving = ref(false)
@@ -184,9 +186,12 @@ async function saveCourse() {
   saving.value = true
   try {
     await http.patch(`/teacher/courses/${courseId.value}/`, payload)
+    alerts.success('Курс изменён.')
     await router.push('/dashboard')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось сохранить изменения.'
+    const message = e?.response?.data?.detail || 'Не удалось сохранить изменения.'
+    error.value = message
+    alerts.error(message)
   } finally {
     saving.value = false
   }
@@ -239,6 +244,7 @@ async function saveLesson() {
       await http.post(`/teacher/courses/${courseId.value}/lessons/`, payload)
     }
     showLessonFeedback('success', isEditing ? 'Урок изменён.' : 'Урок добавлен.')
+    alerts.success(isEditing ? 'Урок изменён.' : 'Урок добавлен.')
     resetLessonForm()
     try {
       const { data } = await http.get(`/teacher/courses/${courseId.value}/lessons/`)
@@ -247,7 +253,9 @@ async function saveLesson() {
       showLessonFeedback('error', 'Урок сохранён, но список уроков не удалось обновить.')
     }
   } catch (e: any) {
-    showLessonFeedback('error', e?.response?.data?.detail || 'Не удалось сохранить урок.')
+    const message = e?.response?.data?.detail || 'Не удалось сохранить урок.'
+    showLessonFeedback('error', message)
+    alerts.error(message)
   } finally {
     lessonSaving.value = false
   }
@@ -259,8 +267,11 @@ async function deleteLesson(lesson: Lesson) {
     await http.delete(`/teacher/lessons/${lesson.id}/`)
     const { data } = await http.get(`/teacher/courses/${courseId.value}/lessons/`)
     lessons.value = data
+    alerts.success('Урок удалён.')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось удалить урок.'
+    const message = e?.response?.data?.detail || 'Не удалось удалить урок.'
+    error.value = message
+    alerts.error(message)
   }
 }
 
@@ -282,8 +293,11 @@ async function saveSchedule() {
     resetScheduleForm()
     const { data } = await http.get(`/teacher/courses/${courseId.value}/schedule/`)
     schedule.value = data
+    alerts.success('Занятие добавлено.')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось добавить занятие в расписание.'
+    const message = e?.response?.data?.detail || 'Не удалось добавить занятие в расписание.'
+    error.value = message
+    alerts.error(message)
   } finally {
     scheduleSaving.value = false
   }
@@ -295,8 +309,11 @@ async function deleteSchedule(item: ScheduleItem) {
     await http.delete(`/teacher/courses/${courseId.value}/schedule/${item.id}/`)
     const { data } = await http.get(`/teacher/courses/${courseId.value}/schedule/`)
     schedule.value = data
+    alerts.success('Занятие удалено.')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось удалить занятие из расписания.'
+    const message = e?.response?.data?.detail || 'Не удалось удалить занятие из расписания.'
+    error.value = message
+    alerts.error(message)
   }
 }
 
@@ -383,8 +400,11 @@ async function saveAssignment(isTest: boolean) {
     }
     resetAssignmentForm(isTest)
     await loadAssignments()
+    alerts.success(isEditing ? 'Задание изменено.' : (isTest ? 'Тест создан.' : 'Задание создано.'))
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось сохранить задание.'
+    const message = e?.response?.data?.detail || 'Не удалось сохранить задание.'
+    error.value = message
+    alerts.error(message)
   } finally {
     assignmentSaving.value = false
   }
@@ -395,8 +415,11 @@ async function deleteAssignment(assignment: Assignment) {
   try {
     await http.delete(`/teacher/courses/${courseId.value}/assignments/${assignment.id}/`)
     await loadAssignments()
+    alerts.success(assignment.is_test ? 'Тест удалён.' : 'Задание удалено.')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось удалить задание.'
+    const message = e?.response?.data?.detail || 'Не удалось удалить задание.'
+    error.value = message
+    alerts.error(message)
   }
 }
 

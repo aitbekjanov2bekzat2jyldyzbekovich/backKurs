@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import http from '../api/http'
 import DefaultLayout from '../layouts/DefaultLayout.vue'
+import { useAlertStore } from '../stores/alert'
 
 interface Course {
   id: number
@@ -66,6 +67,7 @@ interface AccordionGroup {
 }
 
 const route = useRoute()
+const alerts = useAlertStore()
 const courseId = computed(() => Number(route.params.id))
 const course = ref<Course | null>(null)
 const lessons = ref<Lesson[]>([])
@@ -153,8 +155,11 @@ async function completeLesson(lesson: Lesson) {
   try {
     await http.post(`/lessons/${lesson.id}/complete/`)
     await load()
+    alerts.success('Урок отмечен как пройденный.')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось отметить урок.'
+    const message = e?.response?.data?.detail || 'Не удалось отметить урок.'
+    error.value = message
+    alerts.error(message)
   }
 }
 
@@ -182,8 +187,11 @@ async function submitAssignment(assignment: Assignment) {
   try {
     await http.post(`/courses/${courseId.value}/assignments/${assignment.id}/submit/`, payload)
     await load()
+    alerts.success('Ответ отправлен.')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось отправить ответ.'
+    const message = e?.response?.data?.detail || 'Не удалось отправить ответ.'
+    error.value = message
+    alerts.error(message)
   }
 }
 

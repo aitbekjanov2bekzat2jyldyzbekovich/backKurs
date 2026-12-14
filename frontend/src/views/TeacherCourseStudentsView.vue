@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '../api/http'
 import DefaultLayout from '../layouts/DefaultLayout.vue'
+import { useAlertStore } from '../stores/alert'
 
 interface Course {
   id: number
@@ -38,6 +39,7 @@ interface Submission {
 
 const route = useRoute()
 const router = useRouter()
+const alerts = useAlertStore()
 const courseId = computed(() => Number(route.params.id))
 const course = ref<Course | null>(null)
 const students = ref<Student[]>([])
@@ -101,8 +103,11 @@ async function saveGrade(submission: Submission) {
     const { data } = await http.patch(`/teacher/submissions/${submission.id}/grade/`, getGradeForm(submission))
     const index = submissions.value.findIndex((item) => item.id === submission.id)
     if (index !== -1) submissions.value[index] = data
+    alerts.success('Оценка сохранена.')
   } catch (e: any) {
-    error.value = e?.response?.data?.detail || 'Не удалось сохранить оценку.'
+    const message = e?.response?.data?.detail || 'Не удалось сохранить оценку.'
+    error.value = message
+    alerts.error(message)
   } finally {
     savingSubmissionId.value = null
   }
