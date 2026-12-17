@@ -1,1 +1,0 @@
-{% extends "web/base.html" %}{% block body %}<h1>Уведомления</h1>{% for n in items %}<div class="card"><a href="{{ n.link }}">{{ n.title }}</a><br>{{ n.message }}</div>{% empty %}<p>Пусто.</p>{% endfor %}{% endblock %}

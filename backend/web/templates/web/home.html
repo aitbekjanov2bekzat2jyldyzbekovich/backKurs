@@ -1,5 +1,0 @@
-{% extends "web/base.html" %}{% block body %}<h1>Мои курсы</h1>
-{% if user.role == 'student' %}<form method="post" action="{% url 'join' %}">{% csrf_token %}<input name="code" placeholder="Код приглашения" required> <button>Найти курс</button></form>
-{% else %}<a href="{% url 'course_new' %}">+ Новый курс</a>{% endif %}
-{% for c in courses %}<div class="card">{% if c.cover %}<img src="{{ c.cover.url }}" alt="">{% endif %}<h3><a href="{% url 'course' c.pk %}">{{ c.title }}</a></h3>{{ c.description|truncatewords:30 }}</div>
-{% empty %}<p>Курсов пока нет.</p>{% endfor %}{% endblock %}

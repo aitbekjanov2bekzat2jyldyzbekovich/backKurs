@@ -1,3 +1,9 @@
+databases:
+  - name: lessionapp-db
+    plan: free
+    databaseName: lessionapp
+    user: lessionapp
+
 services:
   - type: web
     name: lessionapp-api
@@ -15,7 +21,11 @@ services:
         value: false
       - key: DJANGO_ALLOWED_HOSTS
         sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: lessionapp-db
+          property: connectionString
