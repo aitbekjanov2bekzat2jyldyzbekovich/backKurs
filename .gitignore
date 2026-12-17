@@ -6,6 +6,5 @@ backend/staticfiles/
 backend/**/__pycache__/
 backend/**/*.py[cod]
 frontend/node_modules/
-frontend/dist/
 frontend/.env*
 !frontend/.env.example
