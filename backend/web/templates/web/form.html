@@ -1,0 +1,3 @@
+{% extends "web/base.html" %}{% block body %}<h1>{{ title|capfirst }}</h1>
+<form class="card" method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<button>Сохранить</button>
+{% if can_delete %}<button name="delete" formnovalidate onclick="return confirm('Удалить?')">Удалить</button>{% endif %}</form>{% endblock %}
